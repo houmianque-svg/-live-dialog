@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>直播对话框 - 显示</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;transition:opacity .8s ease}
+#bgImage{position:absolute;left:0;top:0;pointer-events:none}
+#container{
+  position:absolute;left:0;top:0;right:0;bottom:0;
+  display:flex;flex-direction:column;justify-content:center;
+  cursor:move;user-select:none;
+}
+#speaker{font-weight:bold;line-height:1.4;white-space:pre-wrap}
+#text{font-weight:bold;line-height:1.4;white-space:pre-wrap}
+#obs-status{
+  position:absolute;left:4px;bottom:4px;
+  font-size:11px;color:#888;pointer-events:none;
+  font-family:sans-serif;opacity:0.7;
+  transition:opacity 0.5s;
+}
+#obs-status.ok{color:#4f4}
+#obs-status.err{color:#f44}
+</style>
+</head>
+<body>
+<img id="bgImage" style="display:none">
+<div id="container">
+  <div id="speaker"></div>
+  <div id="text"></div>
+</div>
+<div id="obs-status">...</div>
+<div id="audio-hint" style="
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  background:rgba(0,0,0,0.8);color:#fff;padding:14px 28px;border-radius:8px;
+  font-size:16px;font-family:sans-serif;cursor:pointer;z-index:999;
+  transition:opacity 0.5s;
+">点击此处启用语音播放</div>
+
+<script>
+const bgImg = document.getElementById('bgImage');
+const container = document.getElementById('container');
+const speakerEl = document.getElementById('speaker');
+const textEl = document.getElementById('text');
+const statusEl = document.getElementById('obs-status');
+let typewriterTimer = null;
+let fadeTimer = null;
+let lastTimestamp = 0;
+
+// OBS Browser Source diagnostic
+statusEl.textContent = '页面已加载';
+statusEl.className = 'ok';
+setTimeout(() => { statusEl.style.opacity = '0'; }, 5000);
+
+// Sound
+let typeSoundUrl = '';
+let typeSoundVol = 0.5;
+let typeSoundInterval = 0.15;
+let lastSoundTime = 0;
+let audioPool = [];
+const POOL_SIZE = 5;
+let poolIndex = 0;
+let ttsAudio = null;
+let ttsAbortCtrl = null;
+
+// Audio unlock: 浏览器自动播放策略要求用户先交互才能播放音频
+let audioUnlocked = false;
+let audioCtx = null;
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  // 通过 AudioContext 播放静音来解锁
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = audioCtx.createBuffer(1, 1, 22050);
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(audioCtx.destination);
+    src.start(0);
+  } catch(e) {}
+  // 隐藏提示
+  const hint = document.getElementById('audio-hint');
+  if (hint) hint.style.display = 'none';
+}
+document.addEventListener('click', unlockAudio);
+document.addEventListener('touchstart', unlockAudio);
+document.addEventListener('keydown', unlockAudio);
+
+function initAudioPool() {
+  audioPool = [];
+  if (!typeSoundUrl) return;
+  for (let i = 0; i < POOL_SIZE; i++) {
+    const a = new Audio(typeSoundUrl);
+    a.volume = typeSoundVol;
+    a.preload = 'auto';
+    audioPool.push(a);
+  }
+}
+
+function playTypeSound() {
+  if (!typeSoundUrl || audioPool.length === 0) return;
+  const a = audioPool[poolIndex % POOL_SIZE];
+  a.currentTime = 0;
+  a.volume = typeSoundVol;
+  a.play().catch(() => {});
+  poolIndex++;
+}
+
+function loadSound() {
+  try {
+    const snd = JSON.parse(localStorage.getItem('livedialog_sound'));
+    if (snd && snd.url) { typeSoundUrl = snd.url; initAudioPool(); }
+    else { typeSoundUrl = ''; audioPool = []; }
+  } catch(e) { typeSoundUrl = ''; audioPool = []; }
+}
+
+function applyStyle(el, s, isName) {
+  const fs = isName ? s.nameFontSize : s.fontSize;
+  const color = isName ? s.nameColor : s.fontColor;
+  const ol = isName ? s.nameOutline : s.outline;
+  const olColor = isName ? s.nameOutlineColor : s.outlineColor;
+  const olWidth = isName ? s.nameOutlineWidth : s.outlineWidth;
+  const sh = isName ? s.nameShadow : s.shadow;
+  const shColor = isName ? s.nameShadowColor : s.shadowColor;
+  const shOffset = isName ? s.nameShadowOffset : s.shadowOffset;
+  el.style.fontSize = fs + 'px';
+  el.style.fontFamily = s.fontFamily;
+  el.style.color = color;
+  let shadows = [];
+  if (sh) shadows.push(`${shOffset}px ${shOffset}px 0 ${shColor}`);
+  el.style.textShadow = shadows.join(', ') || 'none';
+  el.style.webkitTextStroke = ol ? `${olWidth}px ${olColor}` : '';
+  el.style.paintOrder = ol ? 'stroke fill' : '';
+}
+
+async function synthesizeAndPlay(text, data) {
+  if (!data.ttsEnabled) {
+    console.log('[TTS] 跳过：未启用');
+    return;
+  }
+  const hasApiKey = data.ttsApiKey;
+  const hasOldAuth = data.ttsAppId && data.ttsAccessKey;
+  if (!hasApiKey && !hasOldAuth) {
+    console.log('[TTS] 跳过：缺少认证信息');
+    return;
+  }
+  if (!data.ttsSpeakerId) {
+    console.log('[TTS] 跳过：缺少音色ID');
+    return;
+  }
+  if (ttsAbortCtrl) ttsAbortCtrl.abort();
+  if (ttsAudio) { ttsAudio.pause(); ttsAudio = null; }
+
+  ttsAbortCtrl = new AbortController();
+  try {
+    const payload = {
+      user: { uid: 'live_dialog' },
+      req_params: {
+        text: text,
+        speaker: data.ttsSpeakerId,
+        audio_params: {
+          format: data.ttsAudioFormat || 'mp3',
+          sample_rate: data.ttsSampleRate || 24000,
+          speech_rate: data.ttsSpeechRate || 0,
+          loudness_rate: data.ttsLoudnessRate || 0
+        }
+      }
+    };
+
+    console.log('[TTS] 请求:', JSON.stringify(payload, null, 2));
+
+    const resp = await fetch('/tts', {
+      method: 'POST',
+      signal: ttsAbortCtrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        apiKey: data.ttsApiKey || '',
+        appId: data.ttsAppId || '',
+        accessKey: data.ttsAccessKey || '',
+        resourceId: data.ttsResourceId || 'seed-tts-1.0',
+        payload: payload
+      })
+    });
+
+    console.log('[TTS] 状态:', resp.status, resp.statusText);
+
+    const result = await resp.json();
+    console.log('[TTS] 响应:', result.code, result.message);
+    console.log('[TTS] data长度:', result.data ? result.data.length : 0, '前100字符:', result.data ? result.data.substring(0, 100) : 'null');
+
+    if (result.code !== 0) {
+      alert('TTS错误: [' + result.code + '] ' + (result.message || '未知错误'));
+      return;
+    }
+
+    if (!result.data) {
+      alert('TTS未返回音频数据');
+      return;
+    }
+
+    const mimes = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg_opus: 'audio/ogg', pcm: 'audio/pcm' };
+    const mime = mimes[data.ttsAudioFormat] || 'audio/mpeg';
+
+    try {
+      const bin = atob(result.data);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      console.log('[TTS] 音频大小:', arr.length, 'bytes');
+      const blob = new Blob([arr], { type: mime });
+      ttsAudio = new Audio(URL.createObjectURL(blob));
+    } catch (e) {
+      console.log('[TTS] atob失败，使用data URL播放');
+      ttsAudio = new Audio('data:' + mime + ';base64,' + result.data);
+    }
+    ttsAudio.play().catch(e => {
+      console.error('[TTS] 播放失败:', e);
+      if (e.name === 'NotAllowedError' && !audioUnlocked) {
+        statusEl.textContent = '点击此窗口以启用语音';
+        statusEl.className = 'err';
+        statusEl.style.opacity = '0.9';
+      }
+    });
+  } catch (e) {
+    if (e.name !== 'AbortError') {
+      console.error('[TTS] 错误:', e);
+      const isLocal = location.protocol === 'file:';
+      alert('TTS错误: ' + e.message +
+        (isLocal ? '\n\n请通过启动服务器.bat打开，不要直接双击HTML文件！' : ''));
+    }
+  }
+}
+
+function updateBg(data) {
+  if (data.bgImage) {
+    bgImg.src = data.bgImage;
+    bgImg.style.display = '';
+    bgImg.style.left = (data.bgImageX || 0) + 'px';
+    bgImg.style.top = (data.bgImageY || 0) + 'px';
+    bgImg.style.width = (data.bgImageW || 1280) + 'px';
+    bgImg.style.height = (data.bgImageH || 200) + 'px';
+  } else {
+    bgImg.style.display = 'none';
+    bgImg.src = '';
+  }
+}
+
+function showMessage(data) {
+  if (typewriterTimer) { clearInterval(typewriterTimer); typewriterTimer = null; }
+  if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
+  document.body.style.opacity = '1';
+
+  document.body.style.background = data.bgTransparent ? 'transparent' : data.bgColor;
+  typeSoundVol = (data.typeSoundVol != null ? data.typeSoundVol : 50) / 100;
+  typeSoundInterval = data.typeSoundInterval != null ? data.typeSoundInterval : 0.15;
+
+  try { const bg = JSON.parse(localStorage.getItem('livedialog_bg')); if (bg) updateBg(bg); } catch(e) {}
+
+  container.style.padding = `${data.padTop}px ${data.padRight}px ${data.padBottom}px ${data.padLeft}px`;
+
+  if (data.speakerName) {
+    speakerEl.style.display = '';
+    speakerEl.style.textAlign = data.nameAlign;
+    speakerEl.textContent = data.speakerName + '：';
+    applyStyle(speakerEl, data, true);
+  } else {
+    speakerEl.style.display = 'none';
+    speakerEl.textContent = '';
+  }
+
+  const text = data.text || '';
+  const duration = data.duration || 500;
+  if (!text) { textEl.textContent = ''; return; }
+  textEl.textContent = '';
+  applyStyle(textEl, data, false);
+
+  // Reload sound in case it changed
+  loadSound();
+  lastSoundTime = 0;
+
+  synthesizeAndPlay(text, data);
+
+  let i = 0;
+  const interval = Math.max(10, duration / text.length);
+  typewriterTimer = setInterval(() => {
+    if (i < text.length) {
+      textEl.textContent += text[i];
+      const now = performance.now() / 1000;
+      if (now - lastSoundTime >= typeSoundInterval) {
+        playTypeSound();
+        lastSoundTime = now;
+      }
+      i++;
+    } else {
+      clearInterval(typewriterTimer);
+      typewriterTimer = null;
+      const hide = data.autoHide || 0;
+      if (hide > 0) {
+        fadeTimer = setTimeout(() => { document.body.style.opacity = '0'; }, hide * 1000);
+      }
+    }
+  }, interval);
+}
+
+// Drag
+let dragging = false, dragX = 0, dragY = 0;
+container.addEventListener('mousedown', e => { dragging = true; dragX = e.clientX; dragY = e.clientY; });
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  container.style.left = (container.offsetLeft + e.clientX - dragX) + 'px';
+  container.style.top = (container.offsetTop + e.clientY - dragY) + 'px';
+  container.style.right = 'auto'; container.style.bottom = 'auto';
+  dragX = e.clientX; dragY = e.clientY;
+});
+window.addEventListener('mouseup', () => { dragging = false; });
+
+// Reset
+function resetContainer() {
+  container.style.left = '0';
+  container.style.top = '0';
+  container.style.right = '0';
+  container.style.bottom = '0';
+}
+
+// Listen
+window.addEventListener('storage', e => {
+  if (e.key === 'livedialog_msg') checkMessage();
+  if (e.key === 'livedialog_bg') checkBg();
+  if (e.key === 'livedialog_sound') loadSound();
+  if (e.key === 'livedialog_reset') resetContainer();
+});
+
+function checkMessage() {
+  try {
+    const raw = localStorage.getItem('livedialog_msg');
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (data.timestamp && data.timestamp !== lastTimestamp) {
+      lastTimestamp = data.timestamp;
+      showMessage(data);
+    }
+  } catch(e) {}
+}
+
+function checkBg() {
+  try { const bg = JSON.parse(localStorage.getItem('livedialog_bg')); if (bg) updateBg(bg); } catch(e) {}
+}
+
+// localStorage polling only for file:// access (no server)
+// When SSE/HTTP is available, server is the single source of truth;
+// localStorage interval would conflict with server state and cause infinite loops
+if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+  setInterval(() => { checkMessage(); checkBg(); }, 200);
+}
+
+// Force continuous rendering for OBS capture when window is occluded
+const forceCanvas = document.createElement('canvas');
+forceCanvas.width = 1; forceCanvas.height = 1;
+forceCanvas.style.cssText = 'position:absolute;left:-1px;top:-1px;width:1px;height:1px;opacity:0;pointer-events:none';
+document.body.appendChild(forceCanvas);
+const forceCtx = forceCanvas.getContext('2d');
+(function forceRender() {
+  forceCtx.fillStyle = '#000';
+  forceCtx.fillRect(0, 0, 1, 1);
+  requestAnimationFrame(forceRender);
+})();
+
+// SSE connection for server-based communication (enables OBS Browser Source)
+if (location.protocol === 'http:' || location.protocol === 'https:') {
+  try {
+    const evtSource = new EventSource('/events');
+    evtSource.onopen = () => {
+      statusEl.textContent = 'SSE已连接';
+      statusEl.className = 'ok';
+      setTimeout(() => { statusEl.style.opacity = '0'; }, 3000);
+    };
+    evtSource.onerror = () => {
+      statusEl.textContent = 'SSE断开';
+      statusEl.className = 'err';
+      statusEl.style.opacity = '0.7';
+    };
+    evtSource.addEventListener('message', e => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.timestamp && data.timestamp !== lastTimestamp) {
+          lastTimestamp = data.timestamp;
+          showMessage(data);
+        }
+      } catch(e) {}
+    });
+    evtSource.addEventListener('bg', e => {
+      try { updateBg(JSON.parse(e.data)); } catch(e) {}
+    });
+    evtSource.addEventListener('sound', e => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.url) { typeSoundUrl = data.url; initAudioPool(); }
+        else { typeSoundUrl = ''; audioPool = []; }
+      } catch(e) {}
+    });
+    evtSource.addEventListener('reset', () => resetContainer());
+  } catch(e) {
+    statusEl.textContent = 'SSE不可用: ' + e.message;
+    statusEl.className = 'err';
+  }
+}
+
+// Polling fallback for OBS Browser Source (SSE may not work in embedded Chromium)
+if (location.protocol === 'http:' || location.protocol === 'https:') {
+  fetch('/api/bg').then(r => r.json()).then(d => { if (d.bgImage !== undefined) updateBg(d); }).catch(() => {});
+  fetch('/api/sound').then(r => r.json()).then(d => {
+    if (d.url) { typeSoundUrl = d.url; initAudioPool(); }
+  }).catch(() => {});
+  setInterval(() => {
+    fetch('/api/message').then(r => r.json()).then(d => {
+      if (d && d.timestamp && d.timestamp !== lastTimestamp) {
+        lastTimestamp = d.timestamp;
+        showMessage(d);
+      }
+    }).catch(() => {});
+  }, 200);
+  fetch('/api/message').then(r => r.json()).then(d => {
+    if (d && d.text && d.timestamp) {
+      lastTimestamp = d.timestamp;
+      document.body.style.background = d.bgTransparent ? 'transparent' : d.bgColor;
+      container.style.padding = `${d.padTop}px ${d.padRight}px ${d.padBottom}px ${d.padLeft}px`;
+      if (d.speakerName) {
+        speakerEl.style.display = '';
+        speakerEl.style.textAlign = d.nameAlign;
+        speakerEl.textContent = d.speakerName + '：';
+        applyStyle(speakerEl, d, true);
+      }
+      textEl.textContent = d.text;
+      applyStyle(textEl, d, false);
+    }
+  }).catch(() => {});
+}
+
+// Init (localStorage fallback for file:// access)
+try { const bg = JSON.parse(localStorage.getItem('livedialog_bg')); if (bg) updateBg(bg); } catch(e) {}
+loadSound();
+try {
+  const raw = localStorage.getItem('livedialog_msg');
+  if (raw) {
+    const data = JSON.parse(raw);
+    lastTimestamp = data.timestamp;
+    if (data.text) {
+      document.body.style.background = data.bgTransparent ? 'transparent' : data.bgColor;
+      container.style.padding = `${data.padTop}px ${data.padRight}px ${data.padBottom}px ${data.padLeft}px`;
+      if (data.speakerName) {
+        speakerEl.style.display = '';
+        speakerEl.style.textAlign = data.nameAlign;
+        speakerEl.textContent = data.speakerName + '：';
+        applyStyle(speakerEl, data, true);
+      }
+      textEl.textContent = data.text;
+      applyStyle(textEl, data, false);
+    }
+  }
+} catch(e) {}
+</script>
+</body>
+</html>

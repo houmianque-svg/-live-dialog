@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>直播对话框 - 控制</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#1e1e1e;color:#fff;font-family:'微软雅黑',sans-serif;padding:15px;font-size:13px;overflow-y:auto}
+h2{font-size:13px;margin-bottom:6px;color:#aaa;font-weight:normal;border-bottom:1px solid #333;padding-bottom:3px}
+.row{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.row label{white-space:nowrap}
+input[type=text],input[type=number],select{background:#1e1e1e;color:#fff;border:1px solid #555;padding:3px 6px;border-radius:3px;font-size:13px;font-family:inherit}
+input[type=text]{width:120px}
+input[type=number]{width:58px}
+select{width:80px}
+input[type=color]{width:30px;height:24px;border:none;background:none;cursor:pointer;padding:0}
+input[type=checkbox]{accent-color:#0078d7}
+#text-input{width:100%;height:50px;resize:vertical;font-size:16px;padding:6px}
+.preview{width:100%;height:90px;border:1px solid #444;margin:8px 0;overflow:hidden;position:relative}
+.send-btn{width:100%;padding:10px;background:#0078d7;color:#fff;border:none;font-size:15px;cursor:pointer;border-radius:4px;font-family:inherit;font-weight:bold}
+.send-btn:hover{background:#006abd}
+.section{background:#252525;padding:10px;border-radius:4px;margin-bottom:8px}
+.open-btn,.file-btn{padding:6px 14px;background:#444;color:#fff;border:none;cursor:pointer;border-radius:3px;font-size:12px;font-family:inherit}
+.open-btn:hover,.file-btn:hover{background:#555}
+.file-btn{position:relative;overflow:hidden;display:inline-block}
+.file-btn input{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#bgFileName{color:#888;font-size:12px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+
+<div class="row" style="justify-content:space-between;margin-bottom:10px">
+  <span style="font-size:16px;font-weight:bold">直播对话框控制面板</span>
+  <div style="display:flex;gap:6px">
+    <button class="open-btn" onclick="openDisplay()">打开显示窗口</button>
+  </div>
+</div>
+
+<div class="section">
+<h2>发言人设置</h2>
+<div class="row">
+  <label>发言人：</label><input type="text" id="speakerName" placeholder="留空不显示">
+  <label>位置：</label><select id="nameAlign"><option value="left">左上</option><option value="center">居上</option><option value="right">右上</option></select>
+  <label>字号：</label><input type="number" id="nameFontSize" value="16" min="8" max="72">
+  <label>颜色：</label><input type="color" id="nameColor" value="#ffff00">
+</div>
+<h2>名称效果</h2>
+<div class="row">
+  <label><input type="checkbox" id="nameOutline"> 描边</label>
+  <label>色：</label><input type="color" id="nameOutlineColor" value="#000000">
+  <label>宽：</label><input type="number" id="nameOutlineWidth" value="2" min="1" max="20">
+  <label><input type="checkbox" id="nameShadow"> 阴影</label>
+  <label>色：</label><input type="color" id="nameShadowColor" value="#000000">
+  <label>偏移：</label><input type="number" id="nameShadowOffset" value="2" min="1" max="20">
+</div>
+</div>
+
+<div class="section">
+<h2>输入内容</h2>
+<textarea id="text-input" placeholder="输入要显示的文字，按回车发送"></textarea>
+</div>
+
+<div class="section">
+<h2>文字设置</h2>
+<div class="row">
+  <label>字体：</label><input type="text" id="fontFamily" value="微软雅黑" style="width:100px">
+  <label>字号：</label><input type="number" id="fontSize" value="28" min="8" max="120">
+  <label>文字色：</label><input type="color" id="fontColor" value="#ffffff">
+  <label>背景色：</label><input type="color" id="bgColor" value="#00ff00">
+  <label><input type="checkbox" id="bgTransparent"> 透明</label>
+  <label><input type="checkbox" id="bracketWrap"> 「」包裹</label>
+  <label>时长(ms)：</label><input type="number" id="duration" value="500" min="100" max="30000" step="100">
+  <label>渐隐(秒)：</label><input type="number" id="autoHide" value="0" min="0" max="3600" step="0.5" title="打完文字后多少秒整体渐隐；0=不渐隐">
+</div>
+<h2>文字效果</h2>
+<div class="row">
+  <label><input type="checkbox" id="outline"> 描边</label>
+  <label>色：</label><input type="color" id="outlineColor" value="#000000">
+  <label>宽：</label><input type="number" id="outlineWidth" value="3" min="1" max="20">
+  <label><input type="checkbox" id="shadow"> 阴影</label>
+  <label>色：</label><input type="color" id="shadowColor" value="#000000">
+  <label>偏移：</label><input type="number" id="shadowOffset" value="3" min="1" max="20">
+</div>
+<h2>显示位置（边距）</h2>
+<div class="row">
+  <label>左：</label><input type="number" id="padLeft" value="60" min="0" max="500">
+  <label>上：</label><input type="number" id="padTop" value="20" min="0" max="500">
+  <label>右：</label><input type="number" id="padRight" value="20" min="0" max="500">
+  <label>下：</label><input type="number" id="padBottom" value="20" min="0" max="500">
+</div>
+</div>
+
+<div class="section">
+<h2>背景素材</h2>
+<div class="row">
+  <label class="file-btn">选择图片<input type="file" id="bgImageFile" accept="image/*"></label>
+  <span id="bgFileName">未选择</span>
+  <button class="open-btn" onclick="clearBgImage()">清除</button>
+</div>
+<div class="row">
+  <label>X：</label><input type="number" id="bgImageX" value="0">
+  <label>Y：</label><input type="number" id="bgImageY" value="0">
+  <label>宽：</label><input type="number" id="bgImageW" value="1280" min="1" max="4096">
+  <label>高：</label><input type="number" id="bgImageH" value="200" min="1" max="4096">
+  <button class="open-btn" onclick="applyBg()">应用背景</button>
+</div>
+</div>
+
+<div class="section">
+<h2>打字音效</h2>
+<div class="row">
+  <label class="file-btn">选择音效<input type="file" id="typeSoundFile" accept="audio/*"></label>
+  <span id="soundFileName">未选择</span>
+  <button class="open-btn" onclick="clearTypeSound()">清除</button>
+  <label>音量：</label><input type="range" id="typeSoundVol" min="0" max="100" value="50" style="width:80px">
+  <label>间隔(秒)：</label><input type="number" id="typeSoundInterval" value="0.15" min="0.05" max="5" step="0.05">
+</div>
+</div>
+
+<div class="section">
+<h2>火山引擎大模型语音合成（V3）</h2>
+<div class="row">
+  <label><input type="checkbox" id="ttsEnabled"> 启用语音合成</label>
+</div>
+<div class="row">
+  <label>API Key：</label><input type="text" id="ttsApiKey" placeholder="新版控制台 API Key" style="width:260px">
+</div>
+<div class="row">
+  <label>App ID：</label><input type="text" id="ttsAppId" placeholder="旧版控制台（可选）" style="width:120px">
+  <label>Access Key：</label><input type="text" id="ttsAccessKey" placeholder="旧版控制台（可选）" style="width:180px">
+</div>
+<div class="row">
+  <label>模型：</label>
+  <select id="ttsResourceId">
+    <option value="seed-tts-1.0">语音合成 1.0</option>
+    <option value="seed-tts-2.0">语音合成 2.0</option>
+    <option value="seed-icl-1.0">声音复刻 1.0</option>
+    <option value="seed-icl-2.0">声音复刻 2.0</option>
+  </select>
+</div>
+<div class="row">
+  <label>音色ID：</label><input type="text" id="ttsSpeakerId" placeholder="如 zh_female_shuangkuaisisi_moon_bigtts" style="width:280px">
+</div>
+<div class="row">
+  <label>语速：</label><input type="range" id="ttsSpeechRate" min="-50" max="100" value="0" style="width:80px">
+  <span id="ttsSpeechRateVal">0</span>
+  <label>音量：</label><input type="range" id="ttsLoudnessRate" min="-50" max="100" value="0" style="width:80px">
+  <span id="ttsLoudnessRateVal">0</span>
+</div>
+<div class="row">
+  <label>格式：</label>
+  <select id="ttsAudioFormat">
+    <option value="mp3">MP3</option>
+    <option value="wav">WAV</option>
+    <option value="ogg_opus">OGG Opus</option>
+    <option value="pcm">PCM</option>
+  </select>
+  <label>采样率：</label>
+  <select id="ttsSampleRate">
+    <option value="8000">8000</option>
+    <option value="16000">16000</option>
+    <option value="24000" selected>24000</option>
+    <option value="32000">32000</option>
+    <option value="44100">44100</option>
+    <option value="48000">48000</option>
+  </select>
+</div>
+</div>
+
+<div class="section">
+<h2>预览</h2>
+<div class="preview" id="preview"></div>
+<button class="send-btn" id="sendBtn">发送</button>
+<button class="open-btn" style="width:100%;margin-top:6px;padding:8px" onclick="resetPosition()">复位显示位置</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let currentBgImage = '';
+let currentTypeSound = '';
+
+function postToServer(path, data) {
+  fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }).catch(() => {});
+}
+
+function resetPosition() {
+  localStorage.setItem('livedialog_reset', Date.now().toString());
+  postToServer('/api/reset', {});
+}
+
+function getSettings() {
+  return {
+    speakerName: $('speakerName').value.trim(),
+    nameAlign: $('nameAlign').value,
+    nameFontSize: +$('nameFontSize').value,
+    nameColor: $('nameColor').value,
+    nameOutline: $('nameOutline').checked,
+    nameOutlineColor: $('nameOutlineColor').value,
+    nameOutlineWidth: +$('nameOutlineWidth').value,
+    nameShadow: $('nameShadow').checked,
+    nameShadowColor: $('nameShadowColor').value,
+    nameShadowOffset: +$('nameShadowOffset').value,
+    fontFamily: $('fontFamily').value,
+    fontSize: +$('fontSize').value,
+    fontColor: $('fontColor').value,
+    outline: $('outline').checked,
+    outlineColor: $('outlineColor').value,
+    outlineWidth: +$('outlineWidth').value,
+    shadow: $('shadow').checked,
+    shadowColor: $('shadowColor').value,
+    shadowOffset: +$('shadowOffset').value,
+    padLeft: +$('padLeft').value,
+    padTop: +$('padTop').value,
+    padRight: +$('padRight').value,
+    padBottom: +$('padBottom').value,
+    duration: +$('duration').value,
+    autoHide: +$('autoHide').value,
+    bgTransparent: $('bgTransparent').checked,
+    bgColor: $('bgColor').value,
+    bracketWrap: $('bracketWrap').checked,
+    bgImageX: +$('bgImageX').value,
+    bgImageY: +$('bgImageY').value,
+    bgImageW: +$('bgImageW').value,
+    bgImageH: +$('bgImageH').value,
+    typeSoundVol: +$('typeSoundVol').value,
+    typeSoundInterval: +$('typeSoundInterval').value,
+    ttsEnabled: $('ttsEnabled').checked,
+    ttsApiKey: $('ttsApiKey').value.trim(),
+    ttsAppId: $('ttsAppId').value.trim(),
+    ttsAccessKey: $('ttsAccessKey').value.trim(),
+    ttsResourceId: $('ttsResourceId').value,
+    ttsSpeakerId: $('ttsSpeakerId').value.trim(),
+    ttsSpeechRate: +$('ttsSpeechRate').value,
+    ttsLoudnessRate: +$('ttsLoudnessRate').value,
+    ttsAudioFormat: $('ttsAudioFormat').value,
+    ttsSampleRate: +$('ttsSampleRate').value
+  };
+}
+
+function applySettings(s) {
+  $('speakerName').value = s.speakerName || '';
+  $('nameAlign').value = s.nameAlign || 'left';
+  $('nameFontSize').value = s.nameFontSize || 16;
+  $('nameColor').value = s.nameColor || '#ffff00';
+  $('nameOutline').checked = !!s.nameOutline;
+  $('nameOutlineColor').value = s.nameOutlineColor || '#000000';
+  $('nameOutlineWidth').value = s.nameOutlineWidth || 2;
+  $('nameShadow').checked = !!s.nameShadow;
+  $('nameShadowColor').value = s.nameShadowColor || '#000000';
+  $('nameShadowOffset').value = s.nameShadowOffset || 2;
+  $('fontFamily').value = s.fontFamily || '微软雅黑';
+  $('fontSize').value = s.fontSize || 28;
+  $('fontColor').value = s.fontColor || '#ffffff';
+  $('outline').checked = !!s.outline;
+  $('outlineColor').value = s.outlineColor || '#000000';
+  $('outlineWidth').value = s.outlineWidth || 3;
+  $('shadow').checked = !!s.shadow;
+  $('shadowColor').value = s.shadowColor || '#000000';
+  $('shadowOffset').value = s.shadowOffset || 3;
+  $('padLeft').value = s.padLeft ?? 60;
+  $('padTop').value = s.padTop ?? 20;
+  $('padRight').value = s.padRight ?? 20;
+  $('padBottom').value = s.padBottom ?? 20;
+  $('duration').value = s.duration || 500;
+  $('autoHide').value = s.autoHide ?? 0;
+  $('bgTransparent').checked = s.bgTransparent === true;
+  $('bgColor').value = s.bgColor || '#00ff00';
+  $('bracketWrap').checked = !!s.bracketWrap;
+  $('bgImageX').value = s.bgImageX || 0;
+  $('bgImageY').value = s.bgImageY || 0;
+  $('bgImageW').value = s.bgImageW || 1280;
+  $('bgImageH').value = s.bgImageH || 200;
+  $('typeSoundVol').value = s.typeSoundVol ?? 50;
+  $('typeSoundInterval').value = s.typeSoundInterval ?? 0.15;
+  $('ttsEnabled').checked = !!s.ttsEnabled;
+  $('ttsApiKey').value = s.ttsApiKey || '';
+  $('ttsAppId').value = s.ttsAppId || '';
+  $('ttsAccessKey').value = s.ttsAccessKey || '';
+  $('ttsResourceId').value = s.ttsResourceId || 'seed-tts-1.0';
+  $('ttsSpeakerId').value = s.ttsSpeakerId || '';
+  let sr = s.ttsSpeechRate ?? 0;
+  if (sr !== 0 && Math.abs(sr) < 10) sr = Math.round((sr - 1) * 100);
+  $('ttsSpeechRate').value = sr;
+  let lr = s.ttsLoudnessRate ?? 0;
+  if (lr !== 0 && Math.abs(lr) < 10) lr = Math.round((lr - 1) * 100);
+  $('ttsLoudnessRate').value = lr;
+  $('ttsAudioFormat').value = s.ttsAudioFormat || 'mp3';
+  $('ttsSampleRate').value = s.ttsSampleRate || 24000;
+  $('ttsSpeechRateVal').textContent = $('ttsSpeechRate').value;
+  $('ttsLoudnessRateVal').textContent = $('ttsLoudnessRate').value;
+}
+
+function saveSettings() {
+  const s = getSettings();
+  localStorage.setItem('livedialog_settings', JSON.stringify(s));
+}
+
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem('livedialog_settings'));
+    if (s) applySettings(s);
+  } catch {}
+}
+
+function buildTextStyle(el, s, isName) {
+  const fs = isName ? s.nameFontSize : s.fontSize;
+  const color = isName ? s.nameColor : s.fontColor;
+  const ol = isName ? s.nameOutline : s.outline;
+  const olColor = isName ? s.nameOutlineColor : s.outlineColor;
+  const olWidth = isName ? s.nameOutlineWidth : s.outlineWidth;
+  const sh = isName ? s.nameShadow : s.shadow;
+  const shColor = isName ? s.nameShadowColor : s.shadowColor;
+  const shOffset = isName ? s.nameShadowOffset : s.shadowOffset;
+  el.style.fontSize = fs + 'px';
+  el.style.fontFamily = s.fontFamily;
+  el.style.color = color;
+  el.style.fontWeight = 'bold';
+  el.style.whiteSpace = 'pre-wrap';
+  let shadows = [];
+  if (sh) shadows.push(`${shOffset}px ${shOffset}px 0 ${shColor}`);
+  el.style.textShadow = shadows.join(', ') || 'none';
+  el.style.webkitTextStroke = ol ? `${olWidth}px ${olColor}` : '';
+  el.style.paintOrder = ol ? 'stroke fill' : '';
+}
+
+function updatePreview() {
+  const s = getSettings();
+  const p = $('preview');
+  p.style.backgroundColor = s.bgTransparent ? 'transparent' : s.bgColor;
+  p.style.padding = `${s.padTop/4}px ${s.padRight/4}px ${s.padBottom/4}px ${s.padLeft/4}px`;
+  if (currentBgImage) {
+    p.style.backgroundImage = `url(${currentBgImage})`;
+    p.style.backgroundSize = `${s.bgImageW/4}px ${s.bgImageH/4}px`;
+    p.style.backgroundPosition = `${s.bgImageX/4}px ${s.bgImageY/4}px`;
+    p.style.backgroundRepeat = 'no-repeat';
+  } else {
+    p.style.backgroundImage = 'none';
+  }
+  let html = '';
+  if (s.speakerName) html += `<div style="text-align:${s.nameAlign}">${s.speakerName}：</div>`;
+  html += `<div>示例文字预览</div>`;
+  p.innerHTML = html;
+  const nameEl = p.children[0];
+  const textEl = p.children[s.speakerName ? 1 : 0];
+  if (s.speakerName && nameEl) buildTextStyle(nameEl, s, true);
+  if (textEl) buildTextStyle(textEl, s, false);
+}
+
+function applyBg() {
+  const bg = {
+    bgImage: currentBgImage,
+    bgImageX: +$('bgImageX').value,
+    bgImageY: +$('bgImageY').value,
+    bgImageW: +$('bgImageW').value,
+    bgImageH: +$('bgImageH').value
+  };
+  try {
+    localStorage.setItem('livedialog_bg', JSON.stringify(bg));
+  } catch (e) {
+    alert('背景图片太大，无法保存。请使用更小的图片。');
+  }
+  postToServer('/api/bg', bg);
+}
+
+$('bgImageFile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $('bgFileName').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    currentBgImage = ev.target.result;
+    applyBg();
+    updatePreview();
+  };
+  reader.readAsDataURL(file);
+});
+
+function clearBgImage() {
+  currentBgImage = '';
+  $('bgImageFile').value = '';
+  $('bgFileName').textContent = '未选择';
+  const bg = { bgImage: '' };
+  localStorage.setItem('livedialog_bg', JSON.stringify(bg));
+  postToServer('/api/bg', bg);
+  updatePreview();
+}
+
+// Type sound
+$('typeSoundFile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $('soundFileName').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    currentTypeSound = ev.target.result;
+    const snd = { url: currentTypeSound };
+    try {
+      localStorage.setItem('livedialog_sound', JSON.stringify(snd));
+    } catch {
+      alert('音效文件太大，无法保存。请使用更小的文件。');
+    }
+    postToServer('/api/sound', snd);
+  };
+  reader.readAsDataURL(file);
+});
+
+function clearTypeSound() {
+  currentTypeSound = '';
+  $('typeSoundFile').value = '';
+  $('soundFileName').textContent = '未选择';
+  const snd = { url: '' };
+  localStorage.setItem('livedialog_sound', JSON.stringify(snd));
+  postToServer('/api/sound', snd);
+}
+
+function send() {
+  let text = $('text-input').value.trim();
+  if (!text) return;
+  const s = getSettings();
+  if (s.bracketWrap) text = '「' + text + '」';
+  const msg = { ...s, text, timestamp: Date.now() };
+  localStorage.setItem('livedialog_msg', JSON.stringify(msg));
+  postToServer('/api/message', msg);
+  $('text-input').value = '';
+}
+
+function openDisplay() {
+  window.open('/display', 'livedialog_display', 'width=1280,height=200');
+}
+
+$('sendBtn').onclick = send;
+$('text-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+});
+
+document.querySelectorAll('input,select,textarea').forEach(el => {
+  el.addEventListener('input', () => { saveSettings(); updatePreview(); });
+  el.addEventListener('change', () => { saveSettings(); updatePreview(); });
+});
+
+$('ttsSpeechRate').addEventListener('input', () => { $('ttsSpeechRateVal').textContent = $('ttsSpeechRate').value; });
+$('ttsLoudnessRate').addEventListener('input', () => { $('ttsLoudnessRateVal').textContent = $('ttsLoudnessRate').value; });
+
+loadSettings();
+
+// Load saved bg image
+try {
+  const bg = JSON.parse(localStorage.getItem('livedialog_bg'));
+  if (bg && bg.bgImage) { currentBgImage = bg.bgImage; $('bgFileName').textContent = '已保存背景图'; }
+} catch {}
+
+// Load saved type sound
+try {
+  const snd = JSON.parse(localStorage.getItem('livedialog_sound'));
+  if (snd && snd.url) { currentTypeSound = snd.url; $('soundFileName').textContent = '已保存音效'; }
+} catch {}
+
+updatePreview();
+</script>
+</body>
+</html>

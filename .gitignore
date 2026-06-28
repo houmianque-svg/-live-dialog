@@ -1,0 +1,10 @@
+# Claude Code 本地工具配置
+.claude/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# PyInstaller 打包中间产物（可重新生成）
+build/
+*.spec

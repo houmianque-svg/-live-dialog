@@ -1,0 +1,9 @@
+python314.zip
+.
+Lib
+
+# Add parent directory so embedded Python can find server.py
+..
+
+# Uncomment to run site.main() automatically
+#import site
